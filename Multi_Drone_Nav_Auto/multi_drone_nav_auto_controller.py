@@ -26,6 +26,7 @@ from execution.wp_velocity import LegFollower
 OSC_IP = "127.0.0.1"
 OSC_UNITY_PORT = 3001
 DRONE_POSITION_ADDRESS = "/send_drone_data"
+DRONE_ROUTE_ADDRESS = "/send_drone_route"  # points restants du trajet prévu
 SIMULATION_FREQ = 240  # in Hz, pas de la physique PyBullet
 CONTROL_FREQ = 30  # in Hz, suivi des points et commande INDI
 CONTROL_RATE = round(1000 / CONTROL_FREQ)  # in ms
@@ -66,6 +67,7 @@ class MultiDroneNavAutoController(QObject):
         self.swap_end_s = [0.0] * self.NB_OF_DRONES  # fin du changement de batterie, en temps simulé
         self.resume = [None] * self.NB_OF_DRONES  # (point quitté, segments restants) d'une route interrompue
         self.sim_time_s = 0.0
+        self.sent_routes = [None] * self.NB_OF_DRONES  # (LegFollower, points restants) au dernier envoi à Unity
 
         for drone in range(self.NB_OF_DRONES):
             self.assign_route(drone)
@@ -220,6 +222,13 @@ class MultiDroneNavAutoController(QObject):
         # La position publiée vient du dernier pas de physique PyBullet.
         for drone, position in enumerate(self.env.pos):
             self.send_osc(DRONE_POSITION_ADDRESS, [drone, *map(float, position)])
+        # Trajet prévu : renvoyé à chaque nouveau trajet, point atteint ou pause au pad.
+        for drone, follower in enumerate(self.followers):
+            legs = follower.legs if follower is not None else []
+            if (follower, len(legs)) != self.sent_routes[drone]:
+                points = [float(coordinate) for point, _speed in legs for coordinate in point]
+                self.send_osc(DRONE_ROUTE_ADDRESS, [drone, *points])
+                self.sent_routes[drone] = (follower, len(legs))
 
     def start_simulation(self):
         self.simulation_timer.start(CONTROL_RATE)
